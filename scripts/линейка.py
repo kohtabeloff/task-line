@@ -87,7 +87,21 @@ body.dragmode .phead{cursor:grabbing}
 .prj.drop-top::before{top:-7px}
 .prj.drop-bottom::after{bottom:-8px}
 .ptitle{font-size:13px;color:#8d8d96;font-weight:560;letter-spacing:.01em;display:flex;align-items:center}
+.pmeta{display:flex;align-items:center;gap:6px;flex:0 0 auto}
 .pcount{font-size:11.5px;color:#66666f;white-space:nowrap}
+.ptools{display:flex;gap:2px;align-items:center}
+.ptools button{border:0;border-radius:6px;background:transparent;color:#6a6a75;cursor:pointer;
+ line-height:1;padding:0;width:20px;height:20px;font-size:14px;opacity:.45;
+ transition:opacity .15s,color .15s,background .15s}
+.ptools .del{font-size:16px}
+.prj:hover .ptools button{opacity:1}
+.ptools button:hover{color:#E60023;background:rgba(230,0,35,.12)}
+.phead.renaming{cursor:default}
+.pname{flex:1 1 auto;min-width:0;background:#0f0f12;color:#ececee;border:1px solid #E60023;
+ border-radius:8px;padding:6px 8px;font-family:inherit;font-size:13px;outline:none}
+.phead.renaming .ptools button{width:auto;padding:0 10px;height:26px;font-size:11.5px;
+ border:1px solid #2f2f37;background:#1d1d22;color:#d8d8df;opacity:1}
+.phead.renaming .ptools button.ok{background:#E60023;border-color:#E60023;color:#fff;font-weight:600}
 .bar{height:3px;background:#242428;border-radius:2px;overflow:hidden;margin:0 0 16px}
 .bar>i{display:block;height:100%;background:#E60023;border-radius:2px;transition:width .35s ease}
 .rail{display:flex;align-items:stretch;overflow-x:auto;padding:2px 0 12px;
@@ -170,6 +184,9 @@ footer button:hover{border-color:#4a4a56;color:#c9c9d1}
  .step.editing{width:100%}
  .step.editing textarea{font-size:16px}
  .step .tools button{opacity:.8}
+ .ptools button{opacity:.8}
+ .phead.renaming{flex-wrap:wrap}
+ .pname{font-size:16px;flex:1 1 100%}
  .rail{flex-direction:column;overflow:visible;padding:0 0 0 26px;position:relative;
   scroll-snap-type:none}
  .rail::before{content:"";position:absolute;left:7px;top:18px;bottom:22px;width:2px;
@@ -206,6 +223,9 @@ footer button:hover{border-color:#4a4a56;color:#c9c9d1}
  .addbox button{background:#f2f2f5;color:#3a3a42;border-color:#e0e0e6}
  .step.editing textarea{background:#fafafb;color:#1a1a1e;border-color:#e4e4e9}
  .step.editing .erow button{background:#f2f2f5;color:#3a3a42;border-color:#e0e0e6}
+ .pname{background:#fff;color:#1a1a1e}
+ .phead.renaming .ptools button{background:#f2f2f5;color:#3a3a42;border-color:#e0e0e6}
+ .phead.renaming .ptools button.ok{background:#E60023;border-color:#E60023;color:#fff}
  .toast{background:#fff;color:#1a1a1e;border-color:#e4e4e9}
 }
 """
@@ -230,7 +250,7 @@ TPL = """<!DOCTYPE html>
 <main id="app"></main>
 <footer>
   <button type="button" onclick="addProject()">+ новый проект</button>
-  <span class="hint">зажми задачу или название проекта и потяни — переставить · стрелка у названия скрывает задачи</span>
+  <span class="hint">зажми задачу или название проекта и потяни — переставить · стрелка у названия скрывает задачи · ✎ переименовать проект, × удалить</span>
 </footer>
 </div>
 <script id="state" type="application/json">__DATA__</script>
@@ -239,11 +259,13 @@ const API = "api/";
 let S = JSON.parse(document.getElementById("state").textContent);
 let edit = null;       // {p, mode:"add"}
 let editTask = null;   // {p,t} — задача, у которой правим текст
+let editProj = null;   // p — проект, который переименовываем
 let pending = false;
 let ask = null;        // {p,t} — задача, ждущая второго тапа
 let askTimer = null;
 
 function esc(s){const d=document.createElement("div");d.textContent=s;return d.innerHTML;}
+function escA(s){return esc(s).replace(/"/g, "&quot;");}
 
 function render(){
   const app = document.getElementById("app");
@@ -255,11 +277,24 @@ function render(){
     const pct = total ? Math.round(done/total*100) : 0;
     const folded = !!p.свернут;
     h += '<section class="prj" data-p="' + pi + '">';
-    h += '<div class="phead"><div class="ptitle">'
-       + '<button class="foldbtn" title="' + (folded ? "показать" : "скрыть") + '"'
-       + ' onclick="fold(event,' + pi + ')">' + (folded ? "▸" : "▾") + '</button>'
-       + esc(p.название) + '</div>'
-       + '<div class="pcount">' + done + " из " + total + '</div></div>';
+    if (editProj === pi) {
+      h += '<div class="phead renaming">'
+         + '<input id="pe" class="pname" type="text" value="' + escA(p.название) + '">'
+         + '<div class="ptools">'
+         + '<button class="ok" onclick="submitRename(' + pi + ')">Сохранить</button>'
+         + '<button onclick="cancelRename()">Отмена</button>'
+         + '</div></div>';
+    } else {
+      h += '<div class="phead"><div class="ptitle">'
+         + '<button class="foldbtn" title="' + (folded ? "показать" : "скрыть") + '"'
+         + ' onclick="fold(event,' + pi + ')">' + (folded ? "▸" : "▾") + '</button>'
+         + esc(p.название) + '</div>'
+         + '<div class="pmeta"><div class="pcount">' + done + " из " + total + '</div>'
+         + '<div class="ptools">'
+         + '<button class="pen" title="переименовать проект" onclick="openRename(event,' + pi + ')">&#9998;</button>'
+         + '<button class="del" title="удалить проект" onclick="delProject(event,' + pi + ')">&times;</button>'
+         + '</div></div></div>';
+    }
     h += '<div class="bar"><i style="width:' + pct + '%"></i></div>';
     if (!folded) {
     h += '<div class="railwrap"><div class="rail">';
@@ -307,6 +342,9 @@ function render(){
   if (edit) { const ta = document.getElementById("ta"); if (ta) ta.focus(); }
   if (editTask) { const te = document.getElementById("te"); if (te) { te.focus(); te.setSelectionRange(te.value.length, te.value.length);
       te.addEventListener("keydown", function(ev){ if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); submitEdit(editTask.p, editTask.t); } }); } }
+  if (editProj !== null) { const pe = document.getElementById("pe"); if (pe) { pe.focus(); pe.setSelectionRange(pe.value.length, pe.value.length);
+      pe.addEventListener("keydown", function(ev){ if (ev.key === "Enter") { ev.preventDefault(); submitRename(editProj); }
+        else if (ev.key === "Escape") { editProj = null; render(); } }); } }
 }
 
 function attachRails(){
@@ -374,6 +412,7 @@ let justDragged = false;
 
 function stepDown(ev){
   if (ev.button && ev.button !== 0) return;
+  if (editProj !== null) return;
   if (ev.target.closest("button,textarea,input")) return;
   if (pending) return;
   const card = ev.currentTarget;
@@ -464,7 +503,8 @@ let phold = null;
 
 function prjDown(ev){
   if (ev.button && ev.button !== 0) return;
-  if (ev.target.closest("button")) return;
+  if (editProj !== null) return;
+  if (ev.target.closest("button,input,textarea")) return;
   if (pending) return;
   const sec = ev.currentTarget.closest(".prj");
   if (!sec) return;
@@ -546,13 +586,56 @@ async function del(ev, pi, ti){
   catch (e) { toast("Не удалилось — проверь связь"); }
 }
 
-function openAdd(pi){ edit = {p: pi}; editTask = null; render(); }
+function openAdd(pi){ edit = {p: pi}; editTask = null; editProj = null; render(); }
+
+// — переименовать проект —
+function openRename(ev, pi){
+  if (ev && ev.stopPropagation) ev.stopPropagation();
+  ask = null; clearTimeout(askTimer);
+  edit = null; editTask = null;
+  editProj = pi;
+  render();
+}
+
+function cancelRename(){ editProj = null; render(); }
+
+async function submitRename(pi){
+  const el = document.getElementById("pe");
+  const name = ((el && el.value) || "").trim();
+  if (!name) { editProj = null; render(); return; }
+  if (pending) return;
+  pending = true;
+  try {
+    const st = await call("editproj", {p: pi, "название": name});
+    editProj = null;
+    apply(st);
+  }
+  catch (e) { toast("Не переименовалось — проверь связь"); }
+  pending = false;
+}
+
+// — удалить проект вместе с задачами —
+async function delProject(ev, pi){
+  if (ev && ev.stopPropagation) ev.stopPropagation();
+  if (pending) return;
+  const p = S.проекты[pi];
+  const n = p.задачи.length;
+  const msg = n
+    ? "Удалить проект «" + p.название + "» вместе с задачами (" + n + ")?"
+    : "Удалить пустой проект «" + p.название + "»?";
+  if (!confirm(msg)) return;
+  pending = true;
+  try { apply(await call("delproj", {p: pi})); }
+  catch (e) { toast("Не удалилось — проверь связь"); }
+  pending = false;
+}
 
 // — правка текста задачи —
 function openEditTask(ev, pi, ti){
   if (ev && ev.stopPropagation) ev.stopPropagation();
   ask = null; clearTimeout(askTimer);
   edit = null;
+  editProj = null;
   editTask = {p: pi, t: ti};
   render();
 }
@@ -563,7 +646,7 @@ async function submitEdit(pi, ti){
   if (!text) { editTask = null; render(); return; }
   if (pending) return;
   pending = true;
-  try { apply(await call("edit", {p: pi, t: ti, text: text})); editTask = null; }
+  try { const st = await call("edit", {p: pi, t: ti, text: text}); editTask = null; apply(st); }
   catch (e) { toast("Не сохранилось — проверь связь"); }
   pending = false;
 }
@@ -572,7 +655,7 @@ async function submitAdd(pi){
   const ta = document.getElementById("ta");
   const text = (ta.value || "").trim();
   if (!text) { edit = null; render(); return; }
-  try { apply(await call("add", {p: pi, text: text})); edit = null; }
+  try { const st = await call("add", {p: pi, text: text}); edit = null; apply(st); }
   catch (e) { toast("Не добавилось — проверь связь"); }
 }
 

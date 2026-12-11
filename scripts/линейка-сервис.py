@@ -14,6 +14,8 @@
   POST /api/moveproj {from,to} — переставить проект
   POST /api/fold   {p,свернут} — скрыть / показать задачи проекта
   POST /api/addproj{название}  — добавить проект
+  POST /api/editproj{p,название} — переименовать проект
+  POST /api/delproj{p}         — удалить проект со всеми задачами
 
 После каждой правки: файл задач -> генерация страницы. Если папка лежит в git и задан
 ключ `--git`, изменения ещё и коммитятся с отправкой в репозиторий.
@@ -175,6 +177,19 @@ def apply_action(body):
         if not name:
             raise ValueError("пустое название")
         prj.append({"название": name, "свернут": False, "задачи": []})
+    elif act == "editproj":
+        p = int(body["p"])
+        if not (0 <= p < len(prj)):
+            raise ValueError("нет такого проекта")
+        name = str(body.get("название", "")).strip()
+        if not name:
+            raise ValueError("пустое название")
+        prj[p]["название"] = name
+    elif act == "delproj":
+        p = int(body["p"])
+        if not (0 <= p < len(prj)):
+            raise ValueError("нет такого проекта")
+        prj.pop(p)
     else:
         raise ValueError("неизвестное действие: %r" % act)
 
